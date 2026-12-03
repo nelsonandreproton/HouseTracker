@@ -1,3 +1,4 @@
+import hashlib
 import logging
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
@@ -23,6 +24,8 @@ KINDS = ("apartamento", "moradia")
 SALE_TYPES = ("leilão", "negociação particular", "venda direta")
 NEW_BADGE_HOURS = 48
 STARTUP_DELAY_SECONDS = 30
+BOT_MARKERS = ("bot", "crawl", "spider", "slurp", "curl", "wget", "python", "httpx",
+               "go-http", "headless", "scan", "preview")
 
 
 def build_scheduler(config: Config) -> BackgroundScheduler:
@@ -41,6 +44,33 @@ def _local(value: datetime | None, fmt: str = "%d/%m/%Y %H:%M") -> str:
 
 def _allowed(value: str | None, allowed: tuple[str, ...]) -> str | None:
     return value if value in allowed else None
+
+
+def _is_bot(user_agent: str) -> bool:
+    ua = user_agent.lower()
+    return not ua.strip() or any(marker in ua for marker in BOT_MARKERS)
+
+
+def _client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if forwarded.strip():
+        return forwarded.split(",")[0].strip()
+    return request.client.host if request.client else ""
+
+
+def _record_view(config: Config, request: Request) -> None:
+    """Count a page view; never raises, so a stats problem cannot break the page."""
+    try:
+        day = datetime.now(LISBON).date().isoformat()
+        user_agent = request.headers.get("user-agent", "")
+        digest = hashlib.sha256(f"{day}|{_client_ip(request)}|{user_agent}".encode()).hexdigest()
+        conn = db.connect(config.db_path)
+        try:
+            db.record_view(conn, day, digest[:16], _is_bot(user_agent))
+        finally:
+            conn.close()
+    except Exception:
+        log.warning("could not record page view", exc_info=True)
 
 
 def create_app(config: Config | None = None, start_scheduler: bool = True) -> FastAPI:
@@ -76,12 +106,21 @@ def create_app(config: Config | None = None, start_scheduler: bool = True) -> Fa
         finally:
             conn.close()
 
+    @app.get("/stats")
+    def stats() -> JSONResponse:
+        conn = db.connect(config.db_path)
+        try:
+            return JSONResponse(db.view_stats(conn, datetime.now(LISBON).date()))
+        finally:
+            conn.close()
+
     @app.get("/", response_class=HTMLResponse)
     def index(request: Request, district: str | None = None, kind: str | None = None,
               sale_type: str | None = None):
         district = _allowed(district, DISTRICTS)
         kind = _allowed(kind, KINDS)
         sale_type = _allowed(sale_type, SALE_TYPES)
+        _record_view(config, request)
         now = datetime.now(UTC)
         conn = db.connect(config.db_path)
         try:

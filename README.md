@@ -26,6 +26,19 @@ A source is "broken" if its fetch raised (HTTP/TLS errors, missing `__NEXT_DATA_
 
 If `heartbeat` is importable (HetznerCheck mounted via `PYTHONPATH`), each scheduled scrape beats `HouseTracker` with `next_in_seconds`; the manual CLI never does.
 
+## Page views
+
+`GET /` is counted in the SQLite DB (`page_views`, `page_visitors`), so counts survive container
+recreation. `GET /stats` returns JSON: `tracking_since`, summaries for `today`, `last_7_days`,
+`last_30_days` and `total` (`views`, `visitors`, `bot_views`), and a `daily` list (last 30 days
+with data, newest first). Days are Europe/Lisbon dates. Only `/` counts; `/health` and `/stats` do not.
+
+Raw IPs and user agents are never stored: a visitor is the first 16 hex chars of
+`sha256(day|ip|user_agent)`. The day is part of the hash, so the same person is a new visitor
+each day and `visitors` is a sum of per-day unique visitors. Requests with an empty user agent or one
+containing bot, crawl, spider, slurp, curl, wget, python, httpx, go-http, headless, scan or
+preview are counted in `bot_views` only. The client IP is the first `X-Forwarded-For` entry (set by Caddy).
+
 ## TLS note (e-leiloes)
 
 e-leiloes.pt sends an incomplete certificate chain (leaf only). The missing intermediate "Sectigo Public Server Authentication CA DV R36" is committed in `certs/sectigo-dv-r36.pem` and appended to the certifi bundle (written to `<DB dir>/ca-bundle-eleiloes.pem`) for the e-leiloes session only. Verification is never disabled. The server's leaf certificate expires on 2026-12-20; if Sectigo changes the chain, update `certs/`.

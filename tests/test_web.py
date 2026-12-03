@@ -112,3 +112,71 @@ def test_index_lists_unscraped_sources_as_external_links(client):
     for url in ("https://vendas.portaldasfinancas.gov.pt/vendasat", "https://www.caixaimobiliario.pt/",
                 "https://www.imoveismontepio.pt/", "https://www.lcpremium.pt/pt/electronic-auctions"):
         assert f'href="{url}"' in html
+
+
+def _stats(client):
+    return client.get("/stats").json()
+
+
+HUMAN_UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Firefox/120.0"}
+
+
+def test_index_human_view_counts_view_and_visitor(client):
+    client.get("/", headers=HUMAN_UA)
+    today = _stats(client)["today"]
+    assert today == {"views": 1, "visitors": 1, "bot_views": 0}
+
+
+def test_index_same_visitor_twice_counts_two_views_one_visitor(client):
+    client.get("/", headers=HUMAN_UA)
+    client.get("/", headers=HUMAN_UA)
+    assert _stats(client)["today"] == {"views": 2, "visitors": 1, "bot_views": 0}
+
+
+def test_index_bot_user_agent_counts_bot_view_only(client):
+    client.get("/", headers={"User-Agent": "Googlebot/2.1"})
+    assert _stats(client)["today"] == {"views": 0, "visitors": 0, "bot_views": 1}
+
+
+def test_index_empty_user_agent_counts_as_bot(client):
+    client.get("/", headers={"User-Agent": ""})
+    assert _stats(client)["today"] == {"views": 0, "visitors": 0, "bot_views": 1}
+
+
+def test_index_uses_first_x_forwarded_for_ip_as_visitor(client):
+    client.get("/", headers={**HUMAN_UA, "X-Forwarded-For": "1.1.1.1, 10.0.0.1"})
+    client.get("/", headers={**HUMAN_UA, "X-Forwarded-For": "2.2.2.2, 10.0.0.1"})
+    client.get("/", headers={**HUMAN_UA, "X-Forwarded-For": " 1.1.1.1 , 10.0.0.9"})
+    assert _stats(client)["today"] == {"views": 3, "visitors": 2, "bot_views": 0}
+
+
+def test_health_and_stats_do_not_count_views(client):
+    client.get("/health", headers=HUMAN_UA)
+    client.get("/stats", headers=HUMAN_UA)
+    client.get("/stats", headers=HUMAN_UA)
+    assert _stats(client)["total"] == {"views": 0, "visitors": 0, "bot_views": 0}
+
+
+def test_stats_returns_expected_shape(client):
+    client.get("/", headers=HUMAN_UA)
+    body = _stats(client)
+    assert set(body) == {"tracking_since", "today", "last_7_days", "last_30_days", "total", "daily"}
+    assert len(body["daily"]) == 1 and set(body["daily"][0]) == {"day", "views", "visitors", "bot_views"}
+
+
+def test_stats_windows_exclude_old_days(client, config):
+    conn = db.connect(config.db_path)
+    db.record_view(conn, "2020-01-01", "old", is_bot=False)
+    conn.close()
+    client.get("/", headers=HUMAN_UA)
+    body = _stats(client)
+    assert body["total"]["views"] == 2 and body["last_30_days"]["views"] == 1
+    assert body["tracking_since"] == "2020-01-01"
+
+
+def test_index_recording_failure_still_returns_200(client, monkeypatch):
+    def boom(*args, **kwargs):
+        raise RuntimeError("db down")
+    monkeypatch.setattr(db, "record_view", boom)
+    response = client.get("/", headers=HUMAN_UA)
+    assert response.status_code == 200 and "Sem imóveis" in response.text
