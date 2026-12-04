@@ -10,6 +10,7 @@
     :root { --bg:#14171c; --fg:#e8eaee; --muted:#9aa3b2; --card:#1d2128; --line:#2c323c; --accent:#6ea8ff; --warn:#f6ad55; }
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body { margin:0; padding:16px; background:var(--bg); color:var(--fg); font:15px/1.45 system-ui, sans-serif; }
   main { max-width: 1100px; margin: 0 auto; }
   h1 { margin:0 0 4px; font-size:1.4rem; }
@@ -28,11 +29,12 @@
   .small { display:block; color:var(--muted); font-size:.75rem; font-weight:400; }
   .badge { background:var(--accent); color:#fff; border-radius:4px; padding:1px 6px; font-size:.7rem; margin-left:6px; }
   a { color:var(--accent); }
+  noscript { display:block; margin:8px 0; color:var(--warn); }
   @media (max-width: 720px) {
     thead { display:none; }
     tr { display:block; border-bottom:1px solid var(--line); padding:6px 0; }
     td { display:block; border:0; padding:2px 10px; }
-    td::before { content: attr(data-label) ": "; color:var(--muted); font-size:.8rem; }
+    td[data-label]::before { content: attr(data-label) ": "; color:var(--muted); font-size:.8rem; }
   }
 </style>
 </head>
@@ -46,6 +48,7 @@
     {% else %}
       <span>Ainda sem dados.</span>
     {% endfor %}
+    <span>Página gerada a {{ now | local }}.</span>
   </div>
 
   <div class="others">
@@ -59,29 +62,30 @@
   </div>
 
   <form method="get">
-    <select name="district" aria-label="Distrito">
+    <select name="district" id="district" aria-label="Distrito">
       <option value="">Todos os distritos</option>
-      {% for d in districts %}<option value="{{ d }}" {{ "selected" if d == district }}>{{ d }}</option>{% endfor %}
+      {% for d in districts %}<option value="{{ d }}">{{ d }}</option>{% endfor %}
     </select>
-    <select name="kind" aria-label="Tipo de imóvel">
+    <select name="kind" id="kind" aria-label="Tipo de imóvel">
       <option value="">Todos os tipos</option>
-      {% for k in kinds %}<option value="{{ k }}" {{ "selected" if k == kind }}>{{ k | capitalize }}</option>{% endfor %}
+      {% for k in kinds %}<option value="{{ k }}">{{ k | capitalize }}</option>{% endfor %}
     </select>
-    <select name="sale_type" aria-label="Tipo de venda">
+    <select name="sale_type" id="sale_type" aria-label="Tipo de venda">
       <option value="">Todas as vendas</option>
-      {% for t in sale_types %}<option value="{{ t }}" {{ "selected" if t == sale_type }}>{{ t | capitalize }}</option>{% endfor %}
+      {% for t in sale_types %}<option value="{{ t }}">{{ t | capitalize }}</option>{% endfor %}
     </select>
     <button type="submit">Filtrar</button>
   </form>
+  <noscript>Os filtros usam JavaScript. Sem ele, a lista mostra todos os imóveis.</noscript>
 
-  <p>{{ listings | length }} imóveis</p>
+  <p><span id="count">{{ listings | length }}</span> imóveis</p>
   <table>
     <thead>
       <tr><th>Localização</th><th>Tipologia</th><th>Preço</th><th>Tipo de venda</th><th>Termina</th><th>Fonte</th><th></th></tr>
     </thead>
     <tbody>
     {% for l in listings %}
-      <tr>
+      <tr data-district="{{ l.district }}" data-kind="{{ l.kind }}" data-sale-type="{{ l.sale_type }}">
         <td data-label="Localização">{{ l.municipality }}<span class="small">{% if l.parish %}{{ l.parish }} · {% endif %}{{ l.district }}</span>
           {% if l.first_seen and l.first_seen > new_since %}<span class="badge">novo</span>{% endif %}</td>
         <td data-label="Tipologia">{{ l.typology }}</td>
@@ -91,11 +95,13 @@
         <td data-label="Fonte">{{ l.source }}</td>
         <td><a href="{{ l.url }}" target="_blank" rel="noopener noreferrer">Ver anúncio</a></td>
       </tr>
-    {% else %}
-      <tr><td colspan="7">Sem imóveis para os filtros escolhidos.</td></tr>
     {% endfor %}
+      <tr id="empty" {% if listings %}hidden{% endif %}><td colspan="7">Sem imóveis para os filtros escolhidos.</td></tr>
     </tbody>
   </table>
 </main>
+<script>
+{{ filter_js | safe }}
+</script>
 </body>
 </html>

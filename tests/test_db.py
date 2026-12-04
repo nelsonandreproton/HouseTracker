@@ -1,5 +1,5 @@
 from dataclasses import replace
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from housetracker import db
 
@@ -103,55 +103,3 @@ def test_listing_dataclass_is_frozen(make_listing):
     with pytest.raises(dataclasses.FrozenInstanceError):
         make_listing().price = 1  # type: ignore[misc]
     assert replace(make_listing(), price=1.0).price == 1.0
-
-
-def test_record_view_human_increments_views_and_visitors(config):
-    conn = db.connect(config.db_path)
-    db.record_view(conn, "2026-01-05", "aaaa", is_bot=False)
-    stats = db.view_stats(conn, date(2026, 1, 5))
-    conn.close()
-    assert stats["today"] == {"views": 1, "visitors": 1, "bot_views": 0}
-    assert stats["tracking_since"] == "2026-01-05"
-
-
-def test_record_view_same_visitor_twice_counts_two_views_one_visitor(config):
-    conn = db.connect(config.db_path)
-    db.record_view(conn, "2026-01-05", "aaaa", is_bot=False)
-    db.record_view(conn, "2026-01-05", "aaaa", is_bot=False)
-    stats = db.view_stats(conn, date(2026, 1, 5))
-    conn.close()
-    assert stats["today"] == {"views": 2, "visitors": 1, "bot_views": 0}
-
-
-def test_record_view_bot_increments_bot_views_only(config):
-    conn = db.connect(config.db_path)
-    db.record_view(conn, "2026-01-05", "bbbb", is_bot=True)
-    stats = db.view_stats(conn, date(2026, 1, 5))
-    conn.close()
-    assert stats["today"] == {"views": 0, "visitors": 0, "bot_views": 1}
-
-
-def test_view_stats_empty_database_returns_zeros_and_no_tracking_since(config):
-    conn = db.connect(config.db_path)
-    stats = db.view_stats(conn, date(2026, 1, 5))
-    conn.close()
-    zero = {"views": 0, "visitors": 0, "bot_views": 0}
-    assert stats["tracking_since"] is None and stats["daily"] == []
-    assert stats["today"] == stats["last_7_days"] == stats["last_30_days"] == stats["total"] == zero
-
-
-def test_view_stats_windows_include_today_and_exclude_older_days(config):
-    conn = db.connect(config.db_path)
-    for day, visitor in (("2026-02-10", "v1"), ("2026-02-04", "v2"), ("2026-02-03", "v3"),
-                         ("2026-01-12", "v4"), ("2026-01-11", "v5")):
-        db.record_view(conn, day, visitor, is_bot=False)
-    db.record_view(conn, "2026-02-10", "bot", is_bot=True)
-    stats = db.view_stats(conn, date(2026, 2, 10))
-    conn.close()
-    assert stats["today"] == {"views": 1, "visitors": 1, "bot_views": 1}
-    assert stats["last_7_days"]["views"] == 2  # 02-04..02-10
-    assert stats["last_30_days"]["views"] == 4  # 01-12..02-10
-    assert stats["total"]["views"] == 5
-    assert stats["tracking_since"] == "2026-01-11"
-    assert [d["day"] for d in stats["daily"]] == ["2026-02-10", "2026-02-04", "2026-02-03", "2026-01-12"]
-    assert stats["daily"][0] == {"day": "2026-02-10", "views": 1, "visitors": 1, "bot_views": 1}

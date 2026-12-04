@@ -1,6 +1,6 @@
 # HouseTracker
 
-Every `SCRAPE_INTERVAL_HOURS` hours (default 6) it scrapes Portuguese property auction and bank-sale sources, keeps apartments and moradias in the districts of Lisboa and Setúbal priced at or below `MAX_PRICE` (default 300 000 EUR), stores them in SQLite, and serves a one-page list at `/`. Telegram is used only for source health alerts. `/health` returns JSON for monitoring.
+Every 6 hours a GitHub Actions workflow scrapes Portuguese property auction and bank-sale sources, keeps apartments and moradias in the districts of Lisboa and Setúbal priced at or below `MAX_PRICE` (default 300 000 EUR), and publishes a one-page static list. There is no server: district, property type and sale type are filtered in the browser, and the page is hosted on Cloudflare Pages.
 
 ## Sources included
 
@@ -20,39 +20,52 @@ Partial-ownership lots (fractions like 1/4, proporções, nua propriedade, usufr
 - **Montepio**: no residential stock.
 - **LC Premium**: lists whole auction events without per-lot price/type; currently 0 in Lisboa/Setúbal.
 
-## Health and alerts
+## Health
 
-A source is "broken" if its fetch raised (HTTP/TLS errors, missing `__NEXT_DATA__`, missing JSON keys or HTML container) or, for e-leiloes and Leilosoc, returned 0 raw results (banks may legitimately return 0). A Telegram alert is sent only when a source flips ok -> broken, and a message when it recovers. Listings of a broken source are never deactivated. New listings only appear on the web page; they are not sent to Telegram. Without `TELEGRAM_BOT_TOKEN` messages are only logged.
+A source is "broken" if its fetch raised (HTTP/TLS errors, missing `__NEXT_DATA__`, missing JSON keys or HTML container) or, for e-leiloes and Leilosoc, returned 0 raw results (banks may legitimately return 0). The page shows each source's last run (Europe/Lisbon) and a warning when that source is broken. Listings of a broken source are never deactivated. A transition to broken or back to ok is written to the Actions log.
 
-If `heartbeat` is importable (HetznerCheck mounted via `PYTHONPATH`), each scheduled scrape beats `HouseTracker` with `next_in_seconds`; the manual CLI never does.
+The **novo** badge marks a listing whose `first_seen` is within 48 hours of the moment the page was generated. The schedule is every 6 hours, so the badge can lag the clock by up to one interval.
 
-## Page views
+## State
 
-`GET /` is counted in the SQLite DB (`page_views`, `page_visitors`), so counts survive container
-recreation. `GET /stats` returns JSON: `tracking_since`, summaries for `today`, `last_7_days`,
-`last_30_days` and `total` (`views`, `visitors`, `bot_views`), and a `daily` list (last 30 days
-with data, newest first). Days are Europe/Lisbon dates. Only `/` counts; `/health` and `/stats` do not.
-
-Raw IPs and user agents are never stored: a visitor is the first 16 hex chars of
-`sha256(day|ip|user_agent)`. The day is part of the hash, so the same person is a new visitor
-each day and `visitors` is a sum of per-day unique visitors. Requests with an empty user agent or one
-containing bot, crawl, spider, slurp, curl, wget, python, httpx, go-http, headless, scan or
-preview are counted in `bot_views` only. The client IP is the first `X-Forwarded-For` entry (set by Caddy).
+`first_seen`, `last_seen`, `active` and source status live in `data/housetracker.db`. Each successful run commits that file to the orphan branch `state` (created on the first run) and the next run restores it. The branch holds the database only; it is not merged into `main`. Deleting it makes the following run start from an empty database, and every listing then looks new for 48 hours. Nothing is imported from the old server.
 
 ## TLS note (e-leiloes)
 
-e-leiloes.pt sends an incomplete certificate chain (leaf only). The missing intermediate "Sectigo Public Server Authentication CA DV R36" is committed in `certs/sectigo-dv-r36.pem` and appended to the certifi bundle (written to `<DB dir>/ca-bundle-eleiloes.pem`) for the e-leiloes session only. Verification is never disabled. The server's leaf certificate expires on 2026-12-20; if Sectigo changes the chain, update `certs/`.
+e-leiloes.pt sends an incomplete certificate chain (leaf only). The missing intermediate "Sectigo Public Server Authentication CA DV R36" is committed in `certs/sectigo-dv-r36.pem` and appended to the certifi bundle (written to `<DB dir>/ca-bundle-eleiloes.pem`) for the e-leiloes session only. Verification is never disabled. The same path runs in GitHub Actions, because `certs/` is part of the checkout. The server's leaf certificate expires on 2026-12-20; if Sectigo changes the chain, update `certs/`.
 
-## Run
+## Secrets
+
+Add these Actions secrets on the GitHub repository. Names only:
+
+- `CLOUDFLARE_API_TOKEN`
+- `CLOUDFLARE_ACCOUNT_ID`
+
+The token needs the Cloudflare Pages Edit permission. No other secret is used.
+
+## First run
+
+1. Merge the workflow into the default branch (`main`). The 6-hour schedule runs only from that branch.
+2. Confirm the two secrets above are set.
+3. Open Actions → **Publish site** → **Run workflow**.
+
+That run creates the Pages project `housetracker` if it does not exist yet, pushes `state`, and deploys the site. The site is [https://housetracker.pages.dev](https://housetracker.pages.dev).
+
+Later runs follow the cron `0 */6 * * *` (UTC; GitHub may start them a few minutes late) or another manual **Run workflow**.
+
+GitHub-hosted runners share addresses that some sites refuse. If a source fails only in Actions, the page shows it as broken and keeps the listings from the last successful fetch. A manual run uses the same runners.
+
+## Run locally
 
 ```
-cp .env.example .env        # fill in Telegram values
+cp .env.example .env          # optional; the defaults match the workflow
 pip install -r requirements.txt
-uvicorn housetracker.web:app --port 8080 --workers 1   # single worker: no duplicate scrapes
-python -m housetracker.scrape                          # one manual scrape
+python -m housetracker.scrape # hits the sources; writes data/housetracker.db
+python -m housetracker.build  # writes site/index.html from the database
+python -m http.server -d site 8080
 ```
 
-Config (env / `.env`): `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `MAX_PRICE`, `SCRAPE_INTERVAL_HOURS`, `DB_PATH`.
+`python -m housetracker.build` on its own renders whatever is already in the database, including an empty page before the first scrape. Open `http://127.0.0.1:8080/?district=Lisboa` to check a filter. `MAX_PRICE`, `DB_PATH` and `SITE_DIR` are the only settings (env or `.env`).
 
 ## Test
 
@@ -62,7 +75,3 @@ python -m pytest -q
 ```
 
 Tests mock all HTTP (`responses`) and never touch the network.
-
-## Deploy
-
-`docker compose up -d --build` (port 127.0.0.1:8080, data in the `housetracker_data` volume). On the Hetzner VPS put Caddy in front of it and add the service to the homeserver compose/deploy flow.
