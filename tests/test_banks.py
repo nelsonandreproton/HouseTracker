@@ -48,6 +48,14 @@ def test_millennium_fetch_queries_each_district_and_kind_with_max_price(config):
 
 
 @responses.activate
+def test_millennium_fetch_uses_the_wide_default_ceiling(config):
+    from dataclasses import replace
+    responses.add(responses.GET, millennium.SEARCH_URL, body=read_fixture("millennium.html"))
+    millennium.fetch(replace(config, max_price=5_000_000))
+    assert {c.request.params["gp"] for c in responses.calls} == {"5000000"}
+
+
+@responses.activate
 def test_millennium_fetch_zero_cards_returns_zero_raw_total(config):
     responses.add(responses.GET, millennium.SEARCH_URL,
                   body=b'<div class="searchResultHeader">0</div>')
@@ -101,3 +109,16 @@ def test_santander_fetch_uses_region_and_max_price_in_path(config):
         "https://imoveis.santander.pt/imoveis/1/0/-1/-1/-1/73/-1/-1/-1/300000/-1/-1/-/-1/-1/",
     ]
     assert raw_total == 4 and listings == []
+
+
+@responses.activate
+def test_santander_fetch_uses_the_wide_default_ceiling_in_the_path(config):
+    from dataclasses import replace
+    responses.add(responses.GET, url=re.compile(r"https://imoveis\.santander\.pt/imoveis/.*"),
+                  body=read_fixture("santander_r69.html"))
+    santander.fetch(replace(config, max_price=5_000_000))
+    urls = [c.request.url for c in responses.calls]
+    assert urls == [
+        "https://imoveis.santander.pt/imoveis/1/0/-1/-1/-1/69/-1/-1/-1/5000000/-1/-1/-/-1/-1/",
+        "https://imoveis.santander.pt/imoveis/1/0/-1/-1/-1/73/-1/-1/-1/5000000/-1/-1/-/-1/-1/",
+    ]

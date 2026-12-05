@@ -1,6 +1,6 @@
 const assert = require("assert");
 const path = require("path");
-const { listingMatches, allowedValue, applyFilters, initFilters, filterUrl, bindFilters } = require(
+const { parsePrice, listingMatches, allowedValue, applyFilters, initFilters, filterUrl, bindFilters } = require(
   path.join(__dirname, "..", "templates", "filter.js")
 );
 
@@ -10,6 +10,18 @@ assert.strictEqual(listingMatches(lisboa, { district: "Lisboa", kind: "apartamen
 assert.strictEqual(listingMatches(lisboa, { district: "Setúbal", kind: "", sale_type: "" }), false);
 assert.strictEqual(listingMatches(lisboa, { district: "Lisboa", kind: "moradia", sale_type: "" }), false);
 assert.strictEqual(listingMatches(lisboa, { district: "", kind: "", sale_type: "venda direta" }), false);
+assert.strictEqual(parsePrice("300 000"), 300000);
+assert.strictEqual(parsePrice(""), null);
+assert.strictEqual(parsePrice("-5"), null);
+assert.strictEqual(parsePrice("foo"), null);
+assert.strictEqual(listingMatches(
+  { district: "Lisboa", kind: "apartamento", sale_type: "leilão", price: "300000" },
+  { district: "", kind: "", sale_type: "", min_price: "100000", max_price: "300000" },
+), true);
+assert.strictEqual(listingMatches(
+  { district: "Lisboa", kind: "apartamento", sale_type: "leilão", price: "300001" },
+  { district: "Lisboa", kind: "", sale_type: "", min_price: "", max_price: "300000" },
+), false);
 
 const districtSelect = { options: [{ value: "" }, { value: "Lisboa" }, { value: "Setúbal" }] };
 assert.strictEqual(allowedValue(districtSelect, "Lisboa"), "Lisboa");
@@ -35,6 +47,8 @@ function fakeDoc(rows) {
       value: "",
       options: [{ value: "" }, { value: "leilão" }, { value: "negociação particular" }, { value: "venda direta" }],
     },
+    min_price: { value: "" },
+    max_price: { value: "" },
     count: { textContent: "" },
     empty: { hidden: true },
   };
@@ -125,3 +139,79 @@ assert.strictEqual(bound.elements.district.value, "");
 assert.strictEqual(boundRows[0].hidden, false);
 assert.strictEqual(boundRows[1].hidden, false);
 assert.strictEqual(bound.elements.count.textContent, "2");
+
+const priceRows = [
+  new FakeRow({ "data-district": "Lisboa", "data-kind": "apartamento", "data-sale-type": "leilão", "data-price": "150000" }),
+  new FakeRow({ "data-district": "Lisboa", "data-kind": "apartamento", "data-sale-type": "leilão", "data-price": "450000" }),
+  new FakeRow({ "data-district": "Setúbal", "data-kind": "moradia", "data-sale-type": "venda direta", "data-price": "300000" }),
+];
+const prices = fakeDoc(priceRows);
+prices.elements.min_price.value = "200000";
+prices.elements.max_price.value = "300000";
+assert.strictEqual(applyFilters(prices), 1);
+assert.strictEqual(priceRows[0].hidden, true);
+assert.strictEqual(priceRows[1].hidden, true);
+assert.strictEqual(priceRows[2].hidden, false);
+
+prices.elements.district.value = "Lisboa";
+prices.elements.min_price.value = "";
+prices.elements.max_price.value = "200000";
+assert.strictEqual(applyFilters(prices), 1);
+assert.strictEqual(priceRows[0].hidden, false);
+assert.strictEqual(priceRows[1].hidden, true);
+assert.strictEqual(priceRows[2].hidden, true);
+
+const fromPriceUrl = fakeDoc(priceRows);
+initFilters(fromPriceUrl, { search: "?district=Lisboa&min_price=100000&max_price=300000" });
+assert.strictEqual(fromPriceUrl.elements.district.value, "Lisboa");
+assert.strictEqual(fromPriceUrl.elements.min_price.value, "100000");
+assert.strictEqual(fromPriceUrl.elements.max_price.value, "300000");
+assert.strictEqual(priceRows[0].hidden, false);
+assert.strictEqual(priceRows[1].hidden, true);
+assert.strictEqual(priceRows[2].hidden, true);
+assert.strictEqual(fromPriceUrl.elements.count.textContent, "1");
+
+initFilters(fromPriceUrl, { search: "?min_price=foo&max_price=-1" });
+assert.strictEqual(fromPriceUrl.elements.min_price.value, "");
+assert.strictEqual(fromPriceUrl.elements.max_price.value, "");
+assert.strictEqual(fromPriceUrl.elements.count.textContent, "3");
+
+assert.strictEqual(
+  filterUrl({ pathname: "/" }, { district: "", kind: "", sale_type: "", min_price: "100000", max_price: "300 000" }),
+  "/?min_price=100000&max_price=300000",
+);
+assert.strictEqual(
+  filterUrl({ pathname: "/" }, { district: "Lisboa", kind: "", sale_type: "", min_price: "", max_price: "300000" }),
+  "/?district=Lisboa&max_price=300000",
+);
+
+const priceForm = fakeDoc(priceRows);
+const priceListeners = {};
+priceForm.querySelector = () => ({
+  addEventListener: (event, fn) => { priceListeners[event] = fn; },
+});
+const priceLoc = { pathname: "/", search: "" };
+const pricePushed = [];
+const priceHist = {
+  pushState: (_state, _title, url) => {
+    pricePushed.push(url);
+    priceLoc.search = url.includes("?") ? url.slice(url.indexOf("?")) : "";
+  },
+};
+const priceView = {};
+priceForm.defaultView = { addEventListener: (event, fn) => { priceView[event] = fn; } };
+bindFilters(priceForm, priceLoc, priceHist);
+priceForm.elements.max_price.value = "300000";
+priceForm.elements.district.value = "Lisboa";
+priceListeners.submit({ preventDefault() {} });
+assert.strictEqual(pricePushed[0], "/?district=Lisboa&max_price=300000");
+assert.strictEqual(priceRows[0].hidden, false);
+assert.strictEqual(priceRows[1].hidden, true);
+
+priceLoc.search = "";
+priceView.popstate();
+assert.strictEqual(priceForm.elements.max_price.value, "");
+assert.strictEqual(priceForm.elements.district.value, "");
+assert.strictEqual(priceRows[0].hidden, false);
+assert.strictEqual(priceRows[1].hidden, false);
+assert.strictEqual(priceRows[2].hidden, false);

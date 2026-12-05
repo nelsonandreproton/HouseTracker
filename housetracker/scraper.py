@@ -14,8 +14,11 @@ SOURCES = {
     "santander": santander.fetch,
 }
 # Auction aggregators always have stock; 0 raw results means the source is broken.
-# Banks may legitimately have nothing in the two districts.
-ZERO_IS_BROKEN = {"eleiloes", "leilosoc"}
+# Banks may legitimately have nothing in the two districts, and a bank outage
+# (for example HTTP 429) must not block a publish.
+REQUIRED_SOURCES = frozenset({"eleiloes", "leilosoc"})
+OPTIONAL_SOURCES = frozenset({"millennium", "santander"})
+ZERO_IS_BROKEN = REQUIRED_SOURCES
 
 
 def _fetch_source(name: str, fetch, config: Config) -> tuple[int | None, list, str | None]:

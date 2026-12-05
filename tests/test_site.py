@@ -43,6 +43,7 @@ def test_build_lists_listing_fields_sorted_by_price(config, make_listing):
     assert 'href="https://example.test/cheap" target="_blank" rel="noopener noreferrer"' in html
     assert "Algueirão" in html and "novo" in html
     assert 'data-district="Setúbal"' in html and 'data-district="Lisboa"' in html
+    assert 'data-price="90000"' in html and 'data-price="185000"' in html
 
 
 def test_build_title_html_is_escaped(config, make_listing):
@@ -83,6 +84,8 @@ def test_build_embeds_every_listing_for_client_side_filters(config, make_listing
     assert 'data-district="Setúbal"' in html and 'data-kind="moradia"' in html
     assert 'data-sale-type="venda direta"' in html
     assert 'id="district"' in html and 'id="kind"' in html and 'id="sale_type"' in html
+    assert 'id="min_price"' in html and 'id="max_price"' in html
+    assert 'placeholder="máx. €"' in html
     assert "td[data-label]::before" in html
     assert "function listingMatches" in html and "function bindFilters" in html
     assert "preventDefault" in html

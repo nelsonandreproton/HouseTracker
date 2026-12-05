@@ -4,10 +4,28 @@ function dataAttribute(name) {
   return "data-" + name.split("_").join("-");
 }
 
+function parsePrice(value) {
+  if (value == null) return null;
+  var text = String(value).trim().split(" ").join("");
+  if (!text) return null;
+  var n = Number(text);
+  if (!Number.isFinite(n) || n < 0) return null;
+  return n;
+}
+
 function listingMatches(fields, filters) {
-  return FILTER_NAMES.every(function (name) {
+  var ok = FILTER_NAMES.every(function (name) {
     return !filters[name] || fields[name] === filters[name];
   });
+  if (!ok) return false;
+  var min = parsePrice(filters.min_price);
+  var max = parsePrice(filters.max_price);
+  if (min == null && max == null) return true;
+  var price = parsePrice(fields.price);
+  if (price == null) return false;
+  if (min != null && price < min) return false;
+  if (max != null && price > max) return false;
+  return true;
 }
 
 function allowedValue(select, value) {
@@ -23,12 +41,17 @@ function fieldsOf(row) {
   FILTER_NAMES.forEach(function (name) {
     fields[name] = row.getAttribute(dataAttribute(name)) || "";
   });
+  fields.price = row.getAttribute("data-price") || "";
   return fields;
 }
 
 function currentFilters(doc) {
   var filters = {};
   FILTER_NAMES.forEach(function (name) {
+    var el = doc.getElementById(name);
+    filters[name] = el ? el.value : "";
+  });
+  ["min_price", "max_price"].forEach(function (name) {
     var el = doc.getElementById(name);
     filters[name] = el ? el.value : "";
   });
@@ -57,6 +80,16 @@ function initFilters(doc, loc) {
     if (!el) return;
     el.value = allowedValue(el, params.get(name) || "");
   });
+  ["min_price", "max_price"].forEach(function (name) {
+    var el = doc.getElementById(name);
+    if (!el) return;
+    if (!params.has(name)) {
+      el.value = "";
+      return;
+    }
+    var parsed = parsePrice(params.get(name));
+    el.value = parsed == null ? "" : String(parsed);
+  });
   return applyFilters(doc);
 }
 
@@ -64,6 +97,10 @@ function filterUrl(loc, filters) {
   var params = new URLSearchParams();
   FILTER_NAMES.forEach(function (name) {
     if (filters[name]) params.set(name, filters[name]);
+  });
+  ["min_price", "max_price"].forEach(function (name) {
+    var parsed = parsePrice(filters[name]);
+    if (parsed != null) params.set(name, String(parsed));
   });
   var qs = params.toString();
   return loc.pathname + (qs ? "?" + qs : "");
@@ -104,6 +141,7 @@ if (typeof document !== "undefined") {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
+    parsePrice: parsePrice,
     listingMatches: listingMatches,
     allowedValue: allowedValue,
     applyFilters: applyFilters,

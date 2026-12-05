@@ -7,7 +7,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from . import db
 from .config import Config
-from .present import format_price
+from .present import format_price, price_attr
 
 log = logging.getLogger(__name__)
 
@@ -30,6 +30,7 @@ def _environment() -> Environment:
         autoescape=select_autoescape(["html"]),
     )
     env.filters["price"] = format_price
+    env.filters["price_attr"] = price_attr
     env.filters["local"] = _local
     return env
 

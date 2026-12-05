@@ -55,6 +55,17 @@ def test_run_scrape_listing_above_max_price_is_not_stored(config, make_listing):
     assert _active_ids(config, "eleiloes") == []
 
 
+def test_run_scrape_stores_prices_above_the_old_300k_cap(config, make_listing):
+    from dataclasses import replace
+    wide = replace(config, max_price=5_000_000)
+    _run(wide, {"eleiloes": _source([
+        make_listing(price=900_000),
+        make_listing(external_id="too-high", price=6_000_000),
+        make_listing(external_id="part", title="1/4 do prédio", price=200_000),
+    ])})
+    assert _active_ids(wide, "eleiloes") == ["A1"]
+
+
 def test_run_scrape_source_ok_to_broken_records_status_and_keeps_listings(config, make_listing):
     _run(config, {"eleiloes": _source([make_listing()])})
     broken = {"eleiloes": _failing(RuntimeError("site changed"))}
@@ -98,6 +109,17 @@ def test_run_scrape_zero_raw_total_on_eleiloes_is_broken_and_keeps_listings(conf
 def test_run_scrape_zero_raw_total_on_leilosoc_is_broken(config):
     results = _run(config, {"leilosoc": _source([], raw=0)})
     assert results == {"leilosoc": False}
+
+
+def test_run_scrape_bank_http_error_keeps_previous_listings(config, make_listing):
+    bank = make_listing(source="millennium", external_id="M1", sale_type="venda direta")
+    _run(config, {"millennium": _source([bank])})
+    err = requests.HTTPError("429 Too Many Requests")
+    results = _run(config, {"millennium": _failing(err)})
+    assert results == {"millennium": False}
+    status = _status(config, "millennium")
+    assert not status.ok and "429" in status.last_error
+    assert _active_ids(config, "millennium") == ["M1"]
 
 
 def test_run_scrape_zero_raw_total_on_bank_is_ok_and_deactivates(config, make_listing):

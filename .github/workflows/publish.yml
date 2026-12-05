@@ -1,12 +1,13 @@
 name: Publish site
 
+# Manual only. GitHub-hosted runners (Azure) time out connecting to e-leiloes.
+# The 6-hour schedule is scripts/publish.sh on a machine that can reach the sources.
+# e-leiloes or Leilosoc failing (error or 0 listings) fails this job before the deploy.
+# Millennium and Santander failures are warnings; previous bank listings stay and the page still deploys.
 on:
-  schedule:
-    # Every 6 hours. GitHub may start the job a few minutes late.
-    - cron: "0 */6 * * *"
   workflow_dispatch:
 
-# One writer of the state branch at a time. A manual run waits for the cron run.
+# One writer of the state branch at a time.
 concurrency:
   group: housetracker-publish
   cancel-in-progress: false
@@ -19,7 +20,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      MAX_PRICE: "300000"
       DB_PATH: data/housetracker.db
       SITE_DIR: site
       PYTHONUNBUFFERED: "1"
@@ -55,6 +55,9 @@ jobs:
 
       - name: Render static site
         run: python -m housetracker.build
+
+      - name: Block deploy only when e-leiloes or Leilosoc failed
+        run: python -m housetracker.report
 
       - name: Save database on the state branch
         run: bash scripts/save_state.sh
