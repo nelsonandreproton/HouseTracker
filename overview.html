@@ -60,13 +60,13 @@
       <div class="card">
         <h3>Purpose</h3>
         <p style="color:var(--muted);font-size:0.9rem;margin-bottom:12px;">
-          Every 6 hours GitHub Actions scrapes Portuguese property auction and bank-sale sites, keeps apartments
-          and houses in the Lisboa and Setúbal districts priced at or below 300 000 EUR, stores them
-          in SQLite, and publishes a static page. District, type and sale filters run in the browser.
+          Every 6 hours a Linux box that can reach the sources scrapes Portuguese property auction and bank-sale sites,
+          keeps apartments and houses in Lisboa and Setúbal up to 5 000 000 EUR, stores them in SQLite, and publishes
+          a static page. District, type, sale and price filters run in the browser.
         </p>
         <div>
           <span class="tag">Lisboa + Setúbal</span><span class="tag">Apartments + moradias</span>
-          <span class="tag">MAX_PRICE 300 000 EUR</span><span class="tag">novo badge, 48 h</span>
+          <span class="tag">price filter on the page</span><span class="tag">novo badge, 48 h</span>
           <span class="tag">pytest, HTTP mocked</span>
         </div>
       </div>
@@ -75,7 +75,7 @@
         <div class="param-grid">
           <span class="label">CLOUDFLARE_API_TOKEN</span><span class="val">GitHub Actions secret; Pages Edit</span>
           <span class="label">CLOUDFLARE_ACCOUNT_ID</span><span class="val">GitHub Actions secret</span>
-          <span class="label">MAX_PRICE</span><span class="val">default 300000</span>
+          <span class="label">MAX_PRICE</span><span class="val">optional, default 5000000</span>
           <span class="label">DB_PATH</span><span class="val">default data/housetracker.db</span>
           <span class="label">SITE_DIR</span><span class="val">default site</span>
         </div>
@@ -117,13 +117,13 @@
     <h2>3. Pipeline</h2>
     <div class="card">
       <div style="overflow-x:auto;"><div style="min-width:760px;">
-        <p style="color:var(--muted);font-size:0.82rem;margin-bottom:8px;">One Actions run (every 6 h, or Run workflow)</p>
+        <p style="color:var(--muted);font-size:0.82rem;margin-bottom:8px;">One publish from scripts/publish.sh (every 6 h on a reachable machine)</p>
         <div class="flow">
           <div class="flow-box orange"><strong>Fetch</strong><small>4 sources</small></div>
           <div class="flow-arrow">→</div>
-          <div class="flow-box"><strong>Filter</strong><small>district, kind, price, no partial ownership</small></div>
+          <div class="flow-box"><strong>Filter</strong><small>district, kind, ceiling, no partial ownership</small></div>
           <div class="flow-arrow">→</div>
-          <div class="flow-box accent"><strong>SQLite on branch state</strong><small>first_seen kept</small></div>
+          <div class="flow-box accent"><strong>SQLite on disk</strong><small>data/housetracker.db</small></div>
           <div class="flow-arrow">→</div>
           <div class="flow-box green"><strong>Static page</strong><small>Cloudflare Pages</small></div>
         </div>
@@ -155,9 +155,9 @@
       <div class="card">
         <h3>Deployment</h3>
         <div class="param-grid">
-          <span class="label">Schedule</span><span class="val">GitHub Actions cron, every 6 hours, plus Run workflow</span>
+          <span class="label">Schedule</span><span class="val">scripts/publish.sh every 6 hours; Actions is manual only</span>
           <span class="label">Site</span><span class="val">https://housetracker.pages.dev</span>
-          <span class="label">State</span><span class="val">SQLite committed to the state branch</span>
+          <span class="label">State</span><span class="val">SQLite at DB_PATH, gitignored</span>
           <span class="label">Local build</span><span class="val">python -m housetracker.build</span>
         </div>
       </div>

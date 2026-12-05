@@ -69,3 +69,12 @@ def test_is_partial_ownership_full_ownership_titles_do_not_match(title):
 
 def test_filter_listings_partial_ownership_is_dropped(make_listing):
     assert filter_listings([make_listing(title="1/2 de T4 em Lisboa")], 300000) == []
+
+
+def test_filter_listings_wide_ceiling_keeps_expensive_full_ownership(make_listing):
+    kept = filter_listings([
+        make_listing(price=900_000),
+        make_listing(external_id="P", title="1/2 de T2", price=400_000),
+        make_listing(external_id="Z", price=0),
+    ], 5_000_000)
+    assert [item.external_id for item in kept] == ["A1"]

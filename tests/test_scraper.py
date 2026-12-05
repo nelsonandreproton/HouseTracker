@@ -55,6 +55,17 @@ def test_run_scrape_listing_above_max_price_is_not_stored(config, make_listing):
     assert _active_ids(config, "eleiloes") == []
 
 
+def test_run_scrape_stores_prices_above_the_old_300k_cap(config, make_listing):
+    from dataclasses import replace
+    wide = replace(config, max_price=5_000_000)
+    _run(wide, {"eleiloes": _source([
+        make_listing(price=900_000),
+        make_listing(external_id="too-high", price=6_000_000),
+        make_listing(external_id="part", title="1/4 do prédio", price=200_000),
+    ])})
+    assert _active_ids(wide, "eleiloes") == ["A1"]
+
+
 def test_run_scrape_source_ok_to_broken_records_status_and_keeps_listings(config, make_listing):
     _run(config, {"eleiloes": _source([make_listing()])})
     broken = {"eleiloes": _failing(RuntimeError("site changed"))}
