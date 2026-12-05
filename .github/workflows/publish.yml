@@ -1,0 +1,76 @@
+name: Publish site
+
+on:
+  schedule:
+    # Every 6 hours. GitHub may start the job a few minutes late.
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+# One writer of the state branch at a time. A manual run waits for the cron run.
+concurrency:
+  group: housetracker-publish
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MAX_PRICE: "300000"
+      DB_PATH: data/housetracker.db
+      SITE_DIR: site
+      PYTHONUNBUFFERED: "1"
+      GIT_AUTHOR_NAME: github-actions[bot]
+      GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Fetch persisted state
+        run: |
+          if git ls-remote --exit-code --heads origin state >/dev/null 2>&1; then
+            git fetch --depth=1 origin state:refs/heads/state
+          else
+            echo "No state branch yet; starting from an empty database"
+          fi
+
+      - name: Restore database
+        run: bash scripts/restore_state.sh
+
+      - name: Scrape sources
+        run: python -m housetracker.scrape
+
+      - name: Render static site
+        run: python -m housetracker.build
+
+      - name: Save database on the state branch
+        run: bash scripts/save_state.sh
+
+      - name: Push state branch
+        run: git push origin state
+
+      - name: Create the Pages project when missing
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: bash scripts/ensure_pages_project.sh
+
+      - name: Deploy to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy site --project-name=housetracker --branch=main --commit-dirty=true

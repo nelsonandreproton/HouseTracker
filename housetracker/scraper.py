@@ -1,15 +1,9 @@
 import logging
 from datetime import UTC, datetime
 
-from . import db, filters, notifier
+from . import db, filters
 from .config import Config
 from .sources import eleiloes, leilosoc, millennium, santander
-
-try:
-    from heartbeat import beat as _hb_beat  # mounted at /hetznercheck via PYTHONPATH
-    _HEARTBEAT_AVAILABLE = True
-except ImportError:
-    _HEARTBEAT_AVAILABLE = False
 
 log = logging.getLogger(__name__)
 
@@ -36,10 +30,12 @@ def _fetch_source(name: str, fetch, config: Config) -> tuple[int | None, list, s
     return raw_total, listings, None
 
 
-def run_scrape(config: Config, sender: notifier.Notifier | None = None,
-               sources: dict | None = None) -> dict:
-    """One full scrape across all sources. Returns {source: ok}."""
-    sender = sender or notifier.Notifier(config.telegram_bot_token, config.telegram_chat_id)
+def run_scrape(config: Config, sources: dict | None = None) -> dict[str, bool]:
+    """One full scrape across all sources. Returns {source: ok}.
+
+    A broken source is recorded and its existing listings are left untouched.
+    Status changes are logged for the Actions run; nothing is sent anywhere.
+    """
     sources = SOURCES if sources is None else sources
     now = datetime.now(UTC)
     results: dict[str, bool] = {}
@@ -51,11 +47,10 @@ def run_scrape(config: Config, sender: notifier.Notifier | None = None,
             results[name] = ok
             previous = db.get_status(conn, name)
             db.set_status(conn, name, ok, error, raw_total, now)
-            was_ok = previous.ok if previous else True
-            if was_ok and not ok:
-                sender.send(f"HouseTracker ALERT: source {name} is broken\n{error}")
-            elif ok and previous and not previous.ok:
-                sender.send(f"HouseTracker: source {name} recovered")
+            if not ok and (previous is None or previous.ok):
+                log.error("Source %s is broken: %s", name, error)
+            elif ok and previous is not None and not previous.ok:
+                log.info("Source %s recovered", name)
             if not ok:
                 continue  # never touch listings of a broken source
             db.upsert_listings(conn, filters.filter_listings(listings, config.max_price), now)
@@ -63,22 +58,3 @@ def run_scrape(config: Config, sender: notifier.Notifier | None = None,
     finally:
         conn.close()
     return results
-
-
-def run_scheduled(config: Config) -> None:
-    """Scheduled scrape: never raises, reports a heartbeat afterwards."""
-    try:
-        results = run_scrape(config)
-    except Exception:
-        log.exception("Scheduled scrape crashed")
-        results = {}
-    if not _HEARTBEAT_AVAILABLE:
-        return
-    broken = [name for name, ok in results.items() if not ok]
-    status = "ok" if results and not broken else "warn"
-    note = f"broken: {', '.join(broken)}" if broken else f"{len(results)} sources ok"
-    try:
-        _hb_beat("HouseTracker", status=status, note=note,
-                 next_in_seconds=int(config.scrape_interval_hours * 3600))
-    except Exception:
-        log.exception("Heartbeat failed")

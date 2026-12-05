@@ -1,6 +1,6 @@
 import sqlite3
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 
 from .models import Listing
@@ -36,16 +36,6 @@ CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS page_views (
-    day TEXT PRIMARY KEY,
-    views INTEGER NOT NULL DEFAULT 0,
-    bot_views INTEGER NOT NULL DEFAULT 0
-);
-CREATE TABLE IF NOT EXISTS page_visitors (
-    day TEXT NOT NULL,
-    visitor TEXT NOT NULL,
-    PRIMARY KEY (day, visitor)
-);
 """
 
 UPSERT = """
@@ -80,6 +70,8 @@ def _iso(value: datetime | None) -> str | None:
 def connect(path: str) -> sqlite3.Connection:
     conn = sqlite3.connect(path, timeout=30)
     conn.row_factory = sqlite3.Row
+    # One file on disk. WAL would leave -wal/-shm sidecars out of the state branch.
+    conn.execute("PRAGMA journal_mode=DELETE")
     return conn
 
 
@@ -199,57 +191,3 @@ def set_meta(conn: sqlite3.Connection, key: str, value: str) -> None:
         "INSERT INTO meta (key, value) VALUES (?, ?) "
         "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
     conn.commit()
-
-
-def record_view(conn: sqlite3.Connection, day: str, visitor: str, is_bot: bool) -> None:
-    """Count one page view for `day`; humans also register their (hashed) visitor id."""
-    conn.execute(
-        "INSERT INTO page_views (day, views, bot_views) VALUES (?, ?, ?) "
-        "ON CONFLICT(day) DO UPDATE SET views = views + excluded.views, "
-        "bot_views = bot_views + excluded.bot_views",
-        (day, 0 if is_bot else 1, 1 if is_bot else 0),
-    )
-    if not is_bot:
-        conn.execute("INSERT OR IGNORE INTO page_visitors (day, visitor) VALUES (?, ?)",
-                     (day, visitor))
-    conn.commit()
-
-
-def _view_summary(conn: sqlite3.Connection, since: str | None = None,
-                  until: str | None = None) -> dict[str, int]:
-    """Totals for days in [since, until] (open-ended when None).
-
-    `visitors` is the number of distinct visitor hashes per day summed over the days, so a
-    person returning on several days counts once per day (hashes are salted by day).
-    """
-    params = (since, since, until, until)
-    cond = "(? IS NULL OR day >= ?) AND (? IS NULL OR day <= ?)"
-    views, bots = conn.execute(
-        "SELECT COALESCE(SUM(views), 0), COALESCE(SUM(bot_views), 0) FROM page_views "
-        "WHERE " + cond, params).fetchone()
-    visitors = conn.execute(
-        "SELECT COUNT(*) FROM page_visitors WHERE " + cond, params).fetchone()[0]
-    return {"views": views, "visitors": visitors, "bot_views": bots}
-
-
-def view_stats(conn: sqlite3.Connection, today: date) -> dict:
-    """Page-view summary for the public page; windows are inclusive of `today`."""
-    today_s = today.isoformat()
-    since_30 = (today - timedelta(days=29)).isoformat()
-    first = conn.execute("SELECT MIN(day) FROM page_views").fetchone()[0]
-    daily = [
-        {"day": r["day"], "views": r["views"], "visitors": r["visitors"], "bot_views": r["bot_views"]}
-        for r in conn.execute(
-            "SELECT v.day, v.views, v.bot_views, "
-            "(SELECT COUNT(*) FROM page_visitors p WHERE p.day = v.day) AS visitors "
-            "FROM page_views v WHERE v.day >= ? AND v.day <= ? ORDER BY v.day DESC",
-            (since_30, today_s))
-    ]
-    return {
-        "tracking_since": first,
-        "today": _view_summary(conn, today_s, today_s),
-        "last_7_days": _view_summary(conn, (today - timedelta(days=6)).isoformat(), today_s),
-        "last_30_days": _view_summary(conn, since_30, today_s),
-        "total": _view_summary(conn),
-        "daily": daily,
-    }

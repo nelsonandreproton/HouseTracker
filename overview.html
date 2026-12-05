@@ -46,11 +46,11 @@
     <h1><span>House</span>Tracker</h1>
     <p>Portuguese property auctions and bank sales — homes in Lisboa and Setúbal up to 300 000 EUR</p>
     <div>
-      <span class="badge blue">Python 3.11</span>
-      <span class="badge green">FastAPI + SQLite</span>
+      <span class="badge blue">Python 3.12</span>
+      <span class="badge green">SQLite + static HTML</span>
       <span class="badge orange">4 sources</span>
-      <span class="badge cyan">Web list + health alerts</span>
-      <span class="badge red">Docker Compose</span>
+      <span class="badge cyan">Cloudflare Pages</span>
+      <span class="badge red">GitHub Actions, every 6 h</span>
     </div>
   </header>
 
@@ -60,24 +60,24 @@
       <div class="card">
         <h3>Purpose</h3>
         <p style="color:var(--muted);font-size:0.9rem;margin-bottom:12px;">
-          Every 6 hours it scrapes Portuguese property auction and bank-sale sites, keeps apartments
+          Every 6 hours GitHub Actions scrapes Portuguese property auction and bank-sale sites, keeps apartments
           and houses in the Lisboa and Setúbal districts priced at or below 300 000 EUR, stores them
-          in SQLite, serves a single-page list at <code>/</code> and sends a Telegram alert when a source breaks or recovers.
+          in SQLite, and publishes a static page. District, type and sale filters run in the browser.
         </p>
         <div>
           <span class="tag">Lisboa + Setúbal</span><span class="tag">Apartments + moradias</span>
-          <span class="tag">MAX_PRICE 300 000 EUR</span><span class="tag">/health JSON</span>
+          <span class="tag">MAX_PRICE 300 000 EUR</span><span class="tag">novo badge, 48 h</span>
           <span class="tag">pytest, HTTP mocked</span>
         </div>
       </div>
       <div class="card">
         <h3>Configuration (env / .env)</h3>
         <div class="param-grid">
-          <span class="label">TELEGRAM_BOT_TOKEN</span><span class="val">without it, messages are only logged</span>
-          <span class="label">TELEGRAM_CHAT_ID</span><span class="val">source health alert destination</span>
+          <span class="label">CLOUDFLARE_API_TOKEN</span><span class="val">GitHub Actions secret; Pages Edit</span>
+          <span class="label">CLOUDFLARE_ACCOUNT_ID</span><span class="val">GitHub Actions secret</span>
           <span class="label">MAX_PRICE</span><span class="val">default 300000</span>
-          <span class="label">SCRAPE_INTERVAL_HOURS</span><span class="val">default 6</span>
           <span class="label">DB_PATH</span><span class="val">default data/housetracker.db</span>
+          <span class="label">SITE_DIR</span><span class="val">default site</span>
         </div>
       </div>
     </div>
@@ -117,18 +117,18 @@
     <h2>3. Pipeline</h2>
     <div class="card">
       <div style="overflow-x:auto;"><div style="min-width:760px;">
-        <p style="color:var(--muted);font-size:0.82rem;margin-bottom:8px;">One scrape run (every 6 h, single worker)</p>
+        <p style="color:var(--muted);font-size:0.82rem;margin-bottom:8px;">One Actions run (every 6 h, or Run workflow)</p>
         <div class="flow">
           <div class="flow-box orange"><strong>Fetch</strong><small>4 sources</small></div>
           <div class="flow-arrow">→</div>
           <div class="flow-box"><strong>Filter</strong><small>district, kind, price, no partial ownership</small></div>
           <div class="flow-arrow">→</div>
-          <div class="flow-box accent"><strong>SQLite upsert</strong><small>new / still active</small></div>
+          <div class="flow-box accent"><strong>SQLite on branch state</strong><small>first_seen kept</small></div>
           <div class="flow-arrow">→</div>
-          <div class="flow-box green"><strong>Telegram</strong><small>source broken / recovered only</small></div>
+          <div class="flow-box green"><strong>Static page</strong><small>Cloudflare Pages</small></div>
         </div>
         <p style="color:var(--muted);font-size:0.82rem;margin-top:14px;">
-          New listings only appear on the web page; they are not sent to Telegram. Partial-ownership lots (fractions,
+          New listings show a "novo" badge for 48 hours. Partial-ownership lots (fractions,
           nua propriedade, usufruto, direito de superfície, meação, quotas) are excluded by title.
         </p>
       </div></div>
@@ -142,7 +142,7 @@
         <h3>Source health</h3>
         <div class="param-grid">
           <span class="label">Broken</span><span class="val">fetch raised, or raw total 0 for e-leiloes / Leilosoc only (banks may be legitimately empty)</span>
-          <span class="label">Alerts</span><span class="val">only on ok → broken, plus a recovery message</span>
+          <span class="label">On the page</span><span class="val">last run per source, plus a warning when that source is broken</span>
           <span class="label">Listings</span><span class="val">a broken source never deactivates its listings</span>
         </div>
         <h3 style="margin-top:16px;">TLS note</h3>
@@ -155,18 +155,17 @@
       <div class="card">
         <h3>Deployment</h3>
         <div class="param-grid">
-          <span class="label">Runtime</span><span class="val">Docker service in the homeserver compose</span>
-          <span class="label">HTTPS</span><span class="val">Caddy at https://casas.&lt;ip&gt;.sslip.io</span>
-          <span class="label">Monitoring</span><span class="val">heartbeat to HetznerCheck on scheduled scrapes only</span>
-          <span class="label">Data</span><span class="val">housetracker_data volume</span>
-          <span class="label">Manual run</span><span class="val">python -m housetracker.scrape</span>
+          <span class="label">Schedule</span><span class="val">GitHub Actions cron, every 6 hours, plus Run workflow</span>
+          <span class="label">Site</span><span class="val">https://housetracker.pages.dev</span>
+          <span class="label">State</span><span class="val">SQLite committed to the state branch</span>
+          <span class="label">Local build</span><span class="val">python -m housetracker.build</span>
         </div>
       </div>
     </div>
   </section>
 
   <footer style="border-top:1px solid var(--border);padding-top:20px;text-align:center;color:var(--muted);font-size:0.82rem;">
-    HouseTracker &nbsp;·&nbsp; scrapers + SQLite + Telegram &nbsp;·&nbsp; <a href="../index.html">← All Projects</a>
+    HouseTracker &nbsp;·&nbsp; scrapers + SQLite + Cloudflare Pages &nbsp;·&nbsp; <a href="../index.html">← All Projects</a>
   </footer>
 </div>
 </body>

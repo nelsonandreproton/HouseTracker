@@ -1,4 +1,8 @@
-"""Manual one-off scrape: python -m housetracker.scrape (no heartbeat)."""
+"""One scrape: python -m housetracker.scrape
+
+Writes listings and source status into the SQLite database. Rendering the
+site is a separate step: python -m housetracker.build.
+"""
 import logging
 
 from . import db

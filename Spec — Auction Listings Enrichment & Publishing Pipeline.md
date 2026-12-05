@@ -2,6 +2,8 @@
 
 Nov 4, 2026 · @Nelson André
 
+> The always-on FastAPI service on Hetzner this spec assumes is gone. The site is static HTML built by GitHub Actions and hosted on Cloudflare Pages; Telegram alerts and the HetznerCheck heartbeat are not part of the current pipeline. Treat the deployment and alert sections below as historical until this spec is revised.
+
 ## 1. Context and goals
 
 Extend the existing auction scraper (e-leilões + bank property sites → website + Telegram alerts, deployed on Hetzner) into a pipeline that enriches each listing with verified facts and cost analysis, scores it, and queues ready-to-post drafts for human approval.

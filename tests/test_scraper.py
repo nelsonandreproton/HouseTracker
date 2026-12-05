@@ -1,19 +1,6 @@
-import ssl
-
-import pytest
 import requests
 
 from housetracker import db, scraper
-from housetracker.notifier import Notifier
-
-
-class FakeNotifier:
-    def __init__(self):
-        self.sent: list[str] = []
-
-    def send(self, text: str) -> bool:
-        self.sent.append(text)
-        return True
 
 
 def _source(listings, raw=None):
@@ -26,10 +13,8 @@ def _failing(exc):
     return fetch
 
 
-def _run(config, sources, sender=None):
-    sender = sender or FakeNotifier()
-    results = scraper.run_scrape(config, sender, sources)
-    return results, sender
+def _run(config, sources):
+    return scraper.run_scrape(config, sources)
 
 
 def _active_ids(config, source):
@@ -41,19 +26,27 @@ def _active_ids(config, source):
         conn.close()
 
 
-def test_run_scrape_first_run_sends_no_messages(config, make_listing):
+def _status(config, source):
+    conn = db.connect(config.db_path)
+    try:
+        return db.get_status(conn, source)
+    finally:
+        conn.close()
+
+
+def test_run_scrape_first_run_stores_listings(config, make_listing):
     items = [make_listing(external_id=str(i)) for i in range(3)]
-    _, sender = _run(config, {"eleiloes": _source(items)})
-    assert sender.sent == []
+    results = _run(config, {"eleiloes": _source(items)})
+    assert results == {"eleiloes": True}
+    assert _status(config, "eleiloes").ok
     assert _active_ids(config, "eleiloes") == ["0", "1", "2"]
 
 
-def test_run_scrape_new_listings_are_stored_without_sending_messages(config, make_listing):
+def test_run_scrape_new_listings_are_stored(config, make_listing):
     first = [make_listing(external_id="1")]
     _run(config, {"eleiloes": _source(first)})
     many = first + [make_listing(external_id=str(i)) for i in range(2, 14)]
-    _, sender = _run(config, {"eleiloes": _source(many)})
-    assert sender.sent == []
+    _run(config, {"eleiloes": _source(many)})
     assert len(_active_ids(config, "eleiloes")) == 13
 
 
@@ -62,27 +55,30 @@ def test_run_scrape_listing_above_max_price_is_not_stored(config, make_listing):
     assert _active_ids(config, "eleiloes") == []
 
 
-def test_run_scrape_source_ok_to_broken_alerts_once_then_stays_quiet(config, make_listing):
+def test_run_scrape_source_ok_to_broken_records_status_and_keeps_listings(config, make_listing):
     _run(config, {"eleiloes": _source([make_listing()])})
     broken = {"eleiloes": _failing(RuntimeError("site changed"))}
-    results, sender = _run(config, broken)
+    results = _run(config, broken)
+    status = _status(config, "eleiloes")
     assert results == {"eleiloes": False}
-    assert len(sender.sent) == 1 and "ALERT" in sender.sent[0] and "site changed" in sender.sent[0]
-    _, sender = _run(config, broken)
-    assert sender.sent == []
+    assert not status.ok and "site changed" in status.last_error
+    assert _active_ids(config, "eleiloes") == ["A1"]
+    _run(config, broken)
+    assert not _status(config, "eleiloes").ok
+    assert _active_ids(config, "eleiloes") == ["A1"]
 
 
-def test_run_scrape_source_broken_to_ok_sends_recovered_message(config, make_listing):
+def test_run_scrape_source_broken_to_ok_records_recovery(config, make_listing):
     _run(config, {"eleiloes": _source([make_listing()])})
     _run(config, {"eleiloes": _failing(RuntimeError("x"))})
-    _, sender = _run(config, {"eleiloes": _source([make_listing()])})
-    assert sender.sent == ["HouseTracker: source eleiloes recovered"]
+    results = _run(config, {"eleiloes": _source([make_listing()])})
+    assert results == {"eleiloes": True} and _status(config, "eleiloes").ok
 
 
-def test_run_scrape_healthy_runs_send_no_status_messages(config, make_listing):
+def test_run_scrape_healthy_runs_stay_ok(config, make_listing):
     _run(config, {"eleiloes": _source([make_listing()])})
-    _, sender = _run(config, {"eleiloes": _source([make_listing()])})
-    assert sender.sent == []
+    _run(config, {"eleiloes": _source([make_listing()])})
+    assert _status(config, "eleiloes").ok
 
 
 def test_run_scrape_broken_source_does_not_deactivate_its_listings(config, make_listing):
@@ -93,21 +89,22 @@ def test_run_scrape_broken_source_does_not_deactivate_its_listings(config, make_
 
 def test_run_scrape_zero_raw_total_on_eleiloes_is_broken_and_keeps_listings(config, make_listing):
     _run(config, {"eleiloes": _source([make_listing()])})
-    results, sender = _run(config, {"eleiloes": _source([], raw=0)})
-    assert results == {"eleiloes": False} and "ALERT" in sender.sent[0]
+    results = _run(config, {"eleiloes": _source([], raw=0)})
+    assert results == {"eleiloes": False}
+    assert "0 listings" in _status(config, "eleiloes").last_error
     assert _active_ids(config, "eleiloes") == ["A1"]
 
 
 def test_run_scrape_zero_raw_total_on_leilosoc_is_broken(config):
-    results, _ = _run(config, {"leilosoc": _source([], raw=0)})
+    results = _run(config, {"leilosoc": _source([], raw=0)})
     assert results == {"leilosoc": False}
 
 
 def test_run_scrape_zero_raw_total_on_bank_is_ok_and_deactivates(config, make_listing):
     bank = make_listing(source="santander", external_id="S1", sale_type="venda direta")
     _run(config, {"santander": _source([bank])})
-    results, sender = _run(config, {"santander": _source([], raw=0)})
-    assert results == {"santander": True} and sender.sent == []
+    results = _run(config, {"santander": _source([], raw=0)})
+    assert results == {"santander": True} and _status(config, "santander").ok
     assert _active_ids(config, "santander") == []
 
 
@@ -122,9 +119,9 @@ def test_run_scrape_ssl_error_is_treated_as_broken_not_crash(config, make_listin
         "eleiloes": _failing(requests.exceptions.SSLError("unable to get local issuer certificate")),
         "santander": _source([make_listing(source="santander", external_id="S")]),
     }
-    results, sender = _run(config, sources)
+    results = _run(config, sources)
     assert results == {"eleiloes": False, "santander": True}
-    assert any("SSLError" in m for m in sender.sent)
+    assert "SSLError" in _status(config, "eleiloes").last_error
     assert _active_ids(config, "santander") == ["S"]
 
 
@@ -138,36 +135,10 @@ def test_run_scrape_failing_source_does_not_stop_other_sources(config, make_list
     assert statuses == {"eleiloes": False, "santander": True}
 
 
-def test_notifier_without_token_skips_send_gracefully():
-    assert Notifier("", "").send("hello") is False
-
-
-def test_run_scheduled_beats_heartbeat_with_interval(config, monkeypatch, make_listing):
-    calls = []
-    monkeypatch.setattr(scraper, "_HEARTBEAT_AVAILABLE", True)
-    monkeypatch.setattr(scraper, "_hb_beat", lambda *a, **k: calls.append((a, k)), raising=False)
-    monkeypatch.setattr(scraper, "SOURCES", {"eleiloes": _source([make_listing()])})
-    scraper.run_scheduled(config)
-    (args, kwargs), = calls
-    assert args == ("HouseTracker",) and kwargs["status"] == "ok"
-    assert kwargs["next_in_seconds"] == 6 * 3600
-
-
-def test_run_scheduled_broken_source_beats_warn(config, monkeypatch):
-    calls = []
-    monkeypatch.setattr(scraper, "_HEARTBEAT_AVAILABLE", True)
-    monkeypatch.setattr(scraper, "_hb_beat", lambda *a, **k: calls.append(k), raising=False)
-    monkeypatch.setattr(scraper, "SOURCES", {"eleiloes": _failing(RuntimeError("x"))})
-    scraper.run_scheduled(config)
-    assert calls[0]["status"] == "warn" and "eleiloes" in calls[0]["note"]
-
-
-def test_manual_scrape_cli_does_not_beat_heartbeat(config, monkeypatch, make_listing):
+def test_manual_scrape_cli_stores_listings(config, monkeypatch, make_listing):
     from housetracker import scrape
-    calls = []
-    monkeypatch.setattr(scraper, "_HEARTBEAT_AVAILABLE", True)
-    monkeypatch.setattr(scraper, "_hb_beat", lambda *a, **k: calls.append(k), raising=False)
     monkeypatch.setattr(scraper, "SOURCES", {"eleiloes": _source([make_listing()])})
     monkeypatch.setattr(scrape, "load_config", lambda: config)
     scrape.main()
-    assert calls == []
+    assert _active_ids(config, "eleiloes") == ["A1"]
+    assert _status(config, "eleiloes").ok

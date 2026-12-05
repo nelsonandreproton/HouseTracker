@@ -1,23 +1,14 @@
 import json
-import os
-import tempfile
 from pathlib import Path
 
 import pytest
 import requests
 
+from housetracker import db
+from housetracker.config import Config
+from housetracker.models import Listing
+
 FIXTURES = Path(__file__).parent / "fixtures"
-
-# Importing housetracker.web builds the module-level app; keep its DB out of the repo.
-_import_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
-_import_db.close()
-os.environ["DB_PATH"] = _import_db.name
-os.environ["TELEGRAM_BOT_TOKEN"] = ""
-os.environ["TELEGRAM_CHAT_ID"] = ""
-
-from housetracker import db  # noqa: E402
-from housetracker.config import Config  # noqa: E402
-from housetracker.models import Listing  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -30,12 +21,11 @@ def _no_network_no_sleep(monkeypatch):
 
 
 @pytest.fixture
-def config():
-    tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
-    tmp.close()
-    db.init_db(tmp.name)
-    yield Config("", "", 300000.0, 6.0, tmp.name)
-    os.unlink(tmp.name)
+def config(tmp_path):
+    db_path = tmp_path / "housetracker.db"
+    site_dir = tmp_path / "site"
+    db.init_db(str(db_path))
+    return Config(max_price=300000.0, db_path=str(db_path), site_dir=str(site_dir))
 
 
 @pytest.fixture
