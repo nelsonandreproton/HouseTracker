@@ -111,6 +111,17 @@ def test_run_scrape_zero_raw_total_on_leilosoc_is_broken(config):
     assert results == {"leilosoc": False}
 
 
+def test_run_scrape_bank_http_error_keeps_previous_listings(config, make_listing):
+    bank = make_listing(source="millennium", external_id="M1", sale_type="venda direta")
+    _run(config, {"millennium": _source([bank])})
+    err = requests.HTTPError("429 Too Many Requests")
+    results = _run(config, {"millennium": _failing(err)})
+    assert results == {"millennium": False}
+    status = _status(config, "millennium")
+    assert not status.ok and "429" in status.last_error
+    assert _active_ids(config, "millennium") == ["M1"]
+
+
 def test_run_scrape_zero_raw_total_on_bank_is_ok_and_deactivates(config, make_listing):
     bank = make_listing(source="santander", external_id="S1", sale_type="venda direta")
     _run(config, {"santander": _source([bank])})

@@ -2,7 +2,8 @@ name: Publish site
 
 # Manual only. GitHub-hosted runners (Azure) time out connecting to e-leiloes.
 # The 6-hour schedule is scripts/publish.sh on a machine that can reach the sources.
-# A broken source fails this job before the deploy, so the previous page stays up.
+# e-leiloes or Leilosoc failing (error or 0 listings) fails this job before the deploy.
+# Millennium and Santander failures are warnings; previous bank listings stay and the page still deploys.
 on:
   workflow_dispatch:
 
@@ -55,7 +56,7 @@ jobs:
       - name: Render static site
         run: python -m housetracker.build
 
-      - name: Require every source to be ok
+      - name: Block deploy only when e-leiloes or Leilosoc failed
         run: python -m housetracker.report
 
       - name: Save database on the state branch

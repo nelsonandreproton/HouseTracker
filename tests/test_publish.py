@@ -13,7 +13,11 @@ def test_publish_script_scrapes_builds_and_deploys_without_committing_the_db():
     assert 'DB_PATH="${DB_PATH:-data/housetracker.db}"' in text
     assert ".venv" in text and "requirements.txt" in text
     assert "save_state.sh" not in text
-    assert "Not deploying: a source is broken" in text
+    assert "Not deploying: e-leiloes or Leilosoc failed" in text
+    assert 'echo "$CLOUDFLARE_API_TOKEN"' not in text
+    assert 'echo "$CLOUDFLARE_ACCOUNT_ID"' not in text
+    assert "echo ${CLOUDFLARE_API_TOKEN" not in text
+    assert "echo ${CLOUDFLARE_ACCOUNT_ID" not in text
 
 
 def test_publish_workflow_is_manual_and_skips_deploy_when_a_source_is_broken():

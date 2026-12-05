@@ -4,8 +4,10 @@
 #
 # Requires CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID (environment or .env).
 # State stays in DB_PATH (default data/housetracker.db), which is gitignored.
-# Exits non-zero on failure. A broken source is a failure and skips the deploy,
-# so the last good page stays up.
+# Exits 0 after a deploy. Exits non-zero, without deploying, only when
+# e-leiloes or Leilosoc failed (error or 0 listings). Millennium and Santander
+# are optional: a failure keeps their previous SQLite listings, the report
+# prints "WARN: optional source failed: <source>", and the site still deploys.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -39,7 +41,7 @@ set +e
 code=$?
 set -e
 if [ "$code" -ne 0 ]; then
-  echo "Not deploying: a source is broken" >&2
+  echo "Not deploying: e-leiloes or Leilosoc failed" >&2
   exit "$code"
 fi
 

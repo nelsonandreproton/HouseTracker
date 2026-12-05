@@ -30,7 +30,7 @@ The whole kept set is embedded in one HTML file. Filters hide rows; they do not 
 
 A source is "broken" if its fetch raised (HTTP/TLS errors, missing `__NEXT_DATA__`, missing JSON keys or HTML container) or, for e-leiloes and Leilosoc, returned 0 raw results (banks may legitimately return 0). The page shows each source's last run (Europe/Lisbon) and a warning when that source is broken. Listings of a broken source are never deactivated.
 
-`scripts/publish.sh` prints one line per source (`<source>: <n> active, ok` or `BROKEN`) plus a total. If any source is broken it exits non-zero and does not deploy, so the previous page stays up.
+`scripts/publish.sh` prints one line per source (`<source>: <n> active, ok` or `BROKEN`) plus a total. e-leiloes and Leilosoc are required: an error or 0 listings exits non-zero and does not deploy, so the previous page stays up. Millennium and Santander are optional. If one of them fails (for example HTTP 429), its previous listings stay in the database, the summary includes `WARN: optional source failed: millennium` (or `santander`), and the script still builds and deploys with exit code 0.
 
 The **novo** badge marks a listing whose `first_seen` is within 48 hours of the moment the page was generated.
 
@@ -57,7 +57,7 @@ The token needs the Cloudflare Pages Edit permission. `DB_PATH` and `SITE_DIR` a
 ./scripts/publish.sh
 ```
 
-The script creates `.venv` if needed, installs `requirements.txt`, scrapes, builds `site/`, prints the summary, and deploys `site/` to the Cloudflare Pages project `housetracker`. It exits non-zero if a source is broken, the build fails, or the deploy fails.
+The script creates `.venv` if needed, installs `requirements.txt`, scrapes, builds `site/`, prints the summary, and deploys `site/` to the Cloudflare Pages project `housetracker`. It exits non-zero if e-leiloes or Leilosoc failed, the build fails, or the deploy fails. A Millennium or Santander failure is a warning and does not block the deploy.
 
 Cron, every 6 hours:
 
@@ -67,7 +67,7 @@ Cron, every 6 hours:
 
 The site is [https://housetracker.pages.dev](https://housetracker.pages.dev).
 
-Actions → **Publish site** → **Run workflow** still exists for a manual run from GitHub. It keeps its database on the orphan branch `state` because the runner's disk is ephemeral, and it refuses to deploy when a source is broken. It is not the schedule. e-leiloes will usually time out there.
+Actions → **Publish site** → **Run workflow** still exists for a manual run from GitHub. It keeps its database on the orphan branch `state` because the runner's disk is ephemeral, and it refuses to deploy when e-leiloes or Leilosoc failed. A bank failure does not. It is not the schedule. e-leiloes will usually time out there.
 
 ## Run locally without deploying
 
